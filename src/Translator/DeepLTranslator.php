@@ -67,7 +67,11 @@ class DeepLTranslator implements Translatable
         try {
             if (!self::$usageChecked) {
                 $usage = $this->client->getUsage();
-                if ($usage->anyLimitReached()) {
+                // deepl/deepl-php 2.x renamed anyLimitReached() to anyCharacterLimitReached()
+                $limitReached = method_exists($usage, 'anyCharacterLimitReached')
+                    ? $usage->anyCharacterLimitReached()
+                    : $usage->anyLimitReached();
+                if ($limitReached) {
                     throw new RuntimeException('Translation failed: DeepL API character limit reached');
                 }
                 self::$usageChecked = true;
