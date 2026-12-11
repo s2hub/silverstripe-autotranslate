@@ -33,8 +33,8 @@
         "silverstripe/framework": "^6",
         "tractorcow/silverstripe-fluent": "^8",
         "s2hub/silverstripe-cms-popup": "*",
-        "openai-php/client": "^0.10",
-        "deeplcom/deepl-php": "^1.12"
+        "openai-php/client": "^0.22",
+        "deepl/deepl-php": "^1.12 || ^2"
     },
     "require-dev": {
         "phpunit/phpunit": "^11",
