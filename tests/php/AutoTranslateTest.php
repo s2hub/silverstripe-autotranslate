@@ -4,6 +4,7 @@ namespace S2Hub\AutoTranslate\Tests;
 
 use S2Hub\AutoTranslate\Extension\AutoTranslate;
 use S2Hub\AutoTranslate\Tests\Stub\LocalisedDataObject;
+use S2Hub\AutoTranslate\Tests\Stub\LocalisedDataObjectWithoutTranslateConfig;
 use S2Hub\AutoTranslate\Tests\Stub\LocalisedVersionedDataObject;
 use S2Hub\AutoTranslate\Tests\Translator\MockTranslator;
 use S2Hub\AutoTranslate\Translator\AITranslationStatus;
@@ -20,6 +21,7 @@ class AutoTranslateTest extends SapphireTest
 
     protected static $extra_dataobjects = [
         LocalisedDataObject::class,
+        LocalisedDataObjectWithoutTranslateConfig::class,
         LocalisedVersionedDataObject::class,
     ];
 
@@ -70,6 +72,19 @@ class AutoTranslateTest extends SapphireTest
         Config::modify()->set(AutoTranslate::class, 'only_changed_fields', false);
         DBDatetime::clear_mock_now();
         parent::tearDown();
+    }
+
+    public function testAutoTranslateFieldsAreLocalisedWithoutTranslateConfig(): void
+    {
+        $dataObject = new LocalisedDataObjectWithoutTranslateConfig();
+        $localisedFields = [];
+
+        foreach ($dataObject->getLocalisedTables() as $fields) {
+            $localisedFields = array_merge($localisedFields, $fields);
+        }
+
+        $this->assertContains('AutotranslatedSourceVersion', $localisedFields);
+        $dataObject->checkIfAutoTranslateFieldsAreTranslatable();
     }
 
     public function testCanTranslateIsTrueInDefaultLocale()

@@ -51,6 +51,7 @@ class AutoTranslate extends Extension
         'IsAutoTranslated',
         //LastTranslation timestamp is used in default locale to mark a change; in other locales to remember the time of translation
         'LastTranslation',
+        'AutotranslatedSourceVersion',
     ];
 
     /** @internal not a config property */
