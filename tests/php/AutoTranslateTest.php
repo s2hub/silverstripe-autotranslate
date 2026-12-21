@@ -7,6 +7,7 @@ use S2Hub\AutoTranslate\Tests\Stub\LocalisedDataObject;
 use S2Hub\AutoTranslate\Tests\Stub\LocalisedVersionedDataObject;
 use S2Hub\AutoTranslate\Tests\Translator\MockTranslator;
 use S2Hub\AutoTranslate\Translator\AITranslationStatus;
+use SilverStripe\Core\Config\Config;
 use SilverStripe\Dev\SapphireTest;
 use SilverStripe\ORM\FieldType\DBDatetime;
 use SilverStripe\Versioned\Versioned;
@@ -26,6 +27,7 @@ class AutoTranslateTest extends SapphireTest
     {
         parent::setUp();
 
+        Config::modify()->set(AutoTranslate::class, 'only_changed_fields', false);
         Locale::clearCached();
         AutoTranslate::setTranslator(new MockTranslator());
 
@@ -61,6 +63,13 @@ class AutoTranslateTest extends SapphireTest
             $recordB->LastTranslation = '2024-09-28 00:00:00';
             $recordB->write();
         });
+    }
+
+    protected function tearDown(): void
+    {
+        Config::modify()->set(AutoTranslate::class, 'only_changed_fields', false);
+        DBDatetime::clear_mock_now();
+        parent::tearDown();
     }
 
     public function testCanTranslateIsTrueInDefaultLocale()
@@ -396,6 +405,112 @@ class AutoTranslateTest extends SapphireTest
             $dataObject = $this->objFromFixture(LocalisedDataObject::class, 'record_a');
             $fields = $dataObject->getTranslatableFields();
             $this->assertArrayHasKey('URLSegment', $fields, 'URLSegment should be translated');
+        });
+    }
+
+    public function testURLSegmentIsOnlyRetranslatedWhenTheSourceSegmentChanges(): void
+    {
+        FluentState::singleton()->withState(function (FluentState $state): void {
+            $state->setLocale('en_US');
+            DBDatetime::set_mock_now('2024-10-01 10:00:00');
+
+            $source = LocalisedVersionedDataObject::create([
+                'Title' => 'Original title',
+                'Content' => 'Original content',
+                'URLSegment' => 'original-segment',
+            ]);
+            $source->write();
+            $source->autoTranslate(false, false, ['de_DE']);
+
+            $translated = FluentState::singleton()->withState(function (FluentState $state) use ($source) {
+                $state->setLocale('de_DE');
+                return Versioned::get_by_stage(LocalisedVersionedDataObject::class, Versioned::DRAFT)
+                    ->byID((int)$source->ID);
+            });
+            $originalTranslatedSegment = $translated->URLSegment;
+
+            DBDatetime::set_mock_now('2024-10-02 10:00:00');
+            $source = Versioned::get_by_stage(LocalisedVersionedDataObject::class, Versioned::DRAFT)
+                ->byID((int)$source->ID);
+            $source->Title = 'Updated title';
+            $source->write();
+            $source->autoTranslate(false, false, ['de_DE']);
+
+            $translated = FluentState::singleton()->withState(function (FluentState $state) use ($source) {
+                $state->setLocale('de_DE');
+                return Versioned::get_by_stage(LocalisedVersionedDataObject::class, Versioned::DRAFT)
+                    ->byID((int)$source->ID);
+            });
+
+            $this->assertSame($originalTranslatedSegment, $translated->URLSegment);
+            $this->assertSame('Updated title (translated to de_DE)', $translated->Title);
+
+            DBDatetime::set_mock_now('2024-10-03 10:00:00');
+            $source = Versioned::get_by_stage(LocalisedVersionedDataObject::class, Versioned::DRAFT)
+                ->byID((int)$source->ID);
+            $source->URLSegment = 'updated-segment';
+            $source->write();
+            $source->autoTranslate(false, false, ['de_DE']);
+
+            $translated = FluentState::singleton()->withState(function (FluentState $state) use ($source) {
+                $state->setLocale('de_DE');
+                return Versioned::get_by_stage(LocalisedVersionedDataObject::class, Versioned::DRAFT)
+                    ->byID((int)$source->ID);
+            });
+
+            $this->assertSame('updated-segment (translated to de_DE)', $translated->URLSegment);
+        });
+    }
+
+    public function testConfiguredChangedFieldTranslationUsesTheStoredSourceVersion(): void
+    {
+        Config::modify()->set(AutoTranslate::class, 'only_changed_fields', true);
+
+        FluentState::singleton()->withState(function (FluentState $state): void {
+            $state->setLocale('en_US');
+            DBDatetime::set_mock_now('2024-10-03 10:00:00');
+
+            $source = LocalisedVersionedDataObject::create([
+                'Title' => 'Original title',
+                'Content' => 'Original content',
+                'URLSegment' => 'original-segment',
+            ]);
+            $source->write();
+            $source->autoTranslate(false, false, ['de_DE']);
+
+            $translated = FluentState::singleton()->withState(function (FluentState $state) use ($source) {
+                $state->setLocale('de_DE');
+                return Versioned::get_by_stage(LocalisedVersionedDataObject::class, Versioned::DRAFT)
+                    ->byID((int)$source->ID);
+            });
+            $lastTranslatedSourceVersion = (int)$translated->AutotranslatedSourceVersion;
+
+            DBDatetime::set_mock_now('2024-10-04 10:00:00');
+            $source = Versioned::get_by_stage(LocalisedVersionedDataObject::class, Versioned::DRAFT)
+                ->byID((int)$source->ID);
+            $source->Content = 'Updated content';
+            $source->write();
+            $currentSourceVersion = Versioned::get_versionnumber_by_stage(
+                LocalisedVersionedDataObject::class,
+                Versioned::DRAFT,
+                (int)$source->ID,
+                false
+            );
+
+            $status = $source->autoTranslate(false, false, ['de_DE']);
+            $this->assertSame(AITranslationStatus::STATUS_TRANSLATED, $status->getLocalesTranslatedTo()['de_DE']);
+
+            $translated = FluentState::singleton()->withState(function (FluentState $state) use ($source) {
+                $state->setLocale('de_DE');
+                return Versioned::get_by_stage(LocalisedVersionedDataObject::class, Versioned::DRAFT)
+                    ->byID((int)$source->ID);
+            });
+
+            $this->assertSame('Original title (translated to de_DE)', $translated->Title);
+            $this->assertSame('Updated content (translated to de_DE)', $translated->Content);
+            $this->assertSame('original-segment (translated to de_DE)', $translated->URLSegment);
+            $this->assertNotSame($lastTranslatedSourceVersion, (int)$translated->AutotranslatedSourceVersion);
+            $this->assertSame((int)$currentSourceVersion, (int)$translated->AutotranslatedSourceVersion);
         });
     }
 

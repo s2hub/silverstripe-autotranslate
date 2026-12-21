@@ -20,6 +20,8 @@ class LocalisedVersionedDataObject extends DataObject implements TestOnly
      */
     private static $db = [
         'Title' => 'Varchar',
+        'Content' => 'Varchar',
+        'URLSegment' => 'Varchar',
     ];
 
     /**
@@ -36,6 +38,8 @@ class LocalisedVersionedDataObject extends DataObject implements TestOnly
      */
     private static $translate = [
         'Title',
+        'Content',
+        'URLSegment',
         'IsAutoTranslated',
         'LastTranslation',
     ];
