@@ -92,6 +92,10 @@ class AIAutoTranslate extends BuildTask
 
         $doPublish = (bool)$input->getOption('do_publish');
         $forceTranslation = (bool)$input->getOption('force_translation');
+        $onlyChangedFieldsOption = $input->getOption('only_changed_fields');
+        $onlyChangedFields = $onlyChangedFieldsOption === null
+            ? null
+            : (bool)$onlyChangedFieldsOption;
 
         $fluentClasses = FluentHelper::getFluentClasses();
         foreach ($fluentClasses as $fluentClassName) {
@@ -112,7 +116,13 @@ class AIAutoTranslate extends BuildTask
                 ->withState(static fn(FluentState $state) => DataObject::get($fluentClassName));
             foreach ($translatableItems as $translatableItem) {
                 $translatableItem = $translatableItem->fixLastTranslationForDefaultLocale();
-                $status = $translatableItem->autoTranslate($doPublish, $forceTranslation, $limit_locales);
+                $status = $translatableItem->autoTranslate(
+                    $doPublish,
+                    $forceTranslation,
+                    $limit_locales,
+                    false,
+                    $onlyChangedFields
+                );
                 $this->outputStatus($output, $status);
             }
             $output->stopList();
@@ -228,6 +238,14 @@ class AIAutoTranslate extends BuildTask
                 null,
                 InputOption::VALUE_NONE,
                 'Should all texts be translated again, even if they\'re already translated?'
+            ),
+            new InputOption(
+                'only_changed_fields',
+                null,
+                InputOption::VALUE_REQUIRED,
+                'Override changed-field translation: 1 to enable, 0 to translate all fields',
+                null,
+                [0, 1]
             ),
 
         ];

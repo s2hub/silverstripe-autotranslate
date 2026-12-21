@@ -15,6 +15,7 @@ use RuntimeException;
 use SilverStripe\Admin\SingleRecordAdmin;
 use SilverStripe\CMS\Controllers\RootURLController;
 use SilverStripe\Control\Controller;
+use SilverStripe\Core\Config\Config;
 use SilverStripe\Core\Extension;
 use SilverStripe\Forms\CheckboxField;
 use SilverStripe\Forms\FieldList;
@@ -35,7 +36,13 @@ class AutoTranslate extends Extension
     private static $db = [
         'IsAutoTranslated' => 'Boolean',
         'LastTranslation' => 'Datetime',
+        'AutotranslatedSourceVersion' => 'Int',
     ];
+
+    /**
+     * @config
+     */
+    private static $only_changed_fields = false;
 
     /**
      * @config
@@ -50,8 +57,7 @@ class AutoTranslate extends Extension
     private static ?Translatable $translator = null;
 
     /**
-     * Add IsAutoTranslated and LastTranslation to the translate config
-     * This ensures these fields are properly localised when the AutoTranslate extension is applied
+     * Add AutoTranslate's internal fields to the translate config so they are localised per locale.
      *
      * @param string $class Class name
      * @param string $extension Extension class name
@@ -71,8 +77,10 @@ class AutoTranslate extends Extension
                 if (!in_array('IsAutoTranslated', $translateFields, true)) {
                     $translateFields[] = 'IsAutoTranslated';
                 }
-                if (!in_array('LastTranslation', $translateFields, true)) {
-                    $translateFields[] = 'LastTranslation';
+                foreach (['LastTranslation', 'AutotranslatedSourceVersion'] as $field) {
+                    if (!in_array($field, $translateFields, true)) {
+                        $translateFields[] = $field;
+                    }
                 }
                 $config['translate'] = $translateFields;
             }
@@ -97,6 +105,7 @@ class AutoTranslate extends Extension
     public function updateCMSFields(FieldList $fields): void
     {
         $fields->removeByName('LastTranslation');
+        $fields->removeByName('AutotranslatedSourceVersion');
         if ($this->hasDefaultLocale()) {
             $fields->removeByName('IsAutoTranslated');
         }
@@ -158,8 +167,11 @@ class AutoTranslate extends Extension
         bool $doPublish = false,
         bool $forceTranslation = false,
         array $limit_locales = [],
-        bool $includeOwned = false
+        bool $includeOwned = false,
+        ?bool $onlyChangedFields = null
     ): AITranslationStatus {
+        $onlyChangedFields ??= (bool)Config::inst()->get(self::class, 'only_changed_fields');
+
         $this->checkIfAutoTranslateFieldsAreTranslatable();
         $status = AITranslationStatus::create($this->getOwner());
 
@@ -171,6 +183,7 @@ class AutoTranslate extends Extension
 
         $this->localiseInDefaultLocale();
 
+        $sourceVersion = $this->getCurrentSourceVersion();
         $data = $this->getTranslatableFields();
 
         $translator = self::getTranslator();
@@ -188,7 +201,9 @@ class AutoTranslate extends Extension
                     $status,
                     $data,
                     $doPublish,
-                    $forceTranslation
+                    $forceTranslation,
+                    $onlyChangedFields,
+                    $sourceVersion
                 ) {
                     $state->setLocale($locale->Locale);
                     return Versioned::withVersionedMode(function () use (
@@ -197,7 +212,9 @@ class AutoTranslate extends Extension
                         $status,
                         $data,
                         $doPublish,
-                        $forceTranslation
+                        $forceTranslation,
+                        $onlyChangedFields,
+                        $sourceVersion
                     ) {
                         Versioned::set_reading_mode('Stage.' . Versioned::DRAFT);
                         return $this->performTranslation(
@@ -206,14 +223,16 @@ class AutoTranslate extends Extension
                             $locale,
                             $data,
                             $doPublish,
-                            $forceTranslation
+                            $forceTranslation,
+                            $onlyChangedFields,
+                            $sourceVersion
                         );
                     });
                 });
         }
 
         if ($includeOwned) {
-            $this->translateOwnedObjects($status, $doPublish, $forceTranslation, $limit_locales);
+            $this->translateOwnedObjects($status, $doPublish, $forceTranslation, $limit_locales, $onlyChangedFields);
         }
 
         $status->aggregateStatus();
@@ -229,7 +248,8 @@ class AutoTranslate extends Extension
         AITranslationStatus $status,
         bool $doPublish,
         bool $forceTranslation,
-        array $limit_locales
+        array $limit_locales,
+        bool $onlyChangedFields
     ): void {
         $ownedObjects = $this->getOwner()->findRelatedObjects('owns', true);
         foreach ($ownedObjects as $ownedObject) {
@@ -240,7 +260,13 @@ class AutoTranslate extends Extension
                 continue;
             }
 
-            $ownedStatus = $ownedObject->autoTranslate($doPublish, $forceTranslation, $limit_locales, false);
+            $ownedStatus = $ownedObject->autoTranslate(
+                $doPublish,
+                $forceTranslation,
+                $limit_locales,
+                false,
+                $onlyChangedFields
+            );
             $status->mergeOwnedStatus($ownedStatus);
         }
     }
@@ -249,11 +275,17 @@ class AutoTranslate extends Extension
     /**
      * get all fields that are translatable
      * @param string|null $locale locale to read the values from; defaults to the record's locale
-     * @return array
+     * @param DataObject|null $record Optional historical record to read instead of the current owner
+     * @return array<string, mixed>
      */
-    public function getTranslatableFields(?string $locale = null): array
+    public function getTranslatableFields(?string $locale = null, ?DataObject $record = null): array
     {
-        $fields = FluentHelper::getLocalisedDataFromDataObject($this->getOwner(), $locale ?? $this->getOwner()->Locale);
+        $record ??= $this->getOwner();
+        $fields = FluentHelper::getLocalisedDataFromDataObject(
+            $record,
+            $locale ?? $record->Locale,
+            $record === $this->getOwner()
+        );
         if (array_key_exists('ID', $fields)) {
             unset($fields['ID']);
         }
@@ -263,6 +295,7 @@ class AutoTranslate extends Extension
         }
 
         unset($fields['IsAutoTranslated']);
+        unset($fields['AutotranslatedSourceVersion']);
 
         if ($this->isHomepageURLSegment($fields['URLSegment'] ?? null)) {
             unset($fields['URLSegment']);
@@ -298,7 +331,7 @@ class AutoTranslate extends Extension
             throw new RuntimeException($this->getOwner()->ClassName . ' does not have FluentExtension');
         }
 
-        foreach (['IsAutoTranslated', 'LastTranslation'] as $field) {
+        foreach (['IsAutoTranslated', 'LastTranslation', 'AutotranslatedSourceVersion'] as $field) {
             $isLocalised = false;
             foreach ($this->getOwner()->getLocalisedTables() as $localisedTable) {
                 if (in_array($field, $localisedTable)) {
@@ -339,7 +372,9 @@ class AutoTranslate extends Extension
         Locale $locale,
         array $data,
         bool $doPublish = false,
-        bool $forceTranslation = false
+        bool $forceTranslation = false,
+        bool $onlyChangedFields = false,
+        ?int $sourceVersion = null
     ): AITranslationStatus {
         $owner = $this->getOwner();
         $existsInLocale = $owner->existsInLocale($locale->Locale);
@@ -369,8 +404,33 @@ class AutoTranslate extends Extension
             return $status;
         }
 
-        if ($data !== []) {
-            $json = json_encode($data, JSON_THROW_ON_ERROR);
+        $needsFieldDiff = !$forceTranslation && (
+            $onlyChangedFields || array_key_exists('URLSegment', $data)
+        );
+        $changedFields = $needsFieldDiff
+            ? $this->getChangedTranslatableFields($data, $translatedObject, $existsInLocale)
+            : $data;
+        $dataToTranslate = $onlyChangedFields && !$forceTranslation && $existsInLocale
+            ? $changedFields
+            : $data;
+
+        // URL segments are refreshed only when the source segment changed since this locale's last translation.
+        if ($existsInLocale && !$forceTranslation && array_key_exists('URLSegment', $dataToTranslate)
+            && !array_key_exists('URLSegment', $changedFields)
+        ) {
+            unset($dataToTranslate['URLSegment']);
+        }
+
+        $fieldsToClear = [];
+        foreach ($dataToTranslate as $field => $value) {
+            if ($value === null) {
+                $fieldsToClear[] = $field;
+                unset($dataToTranslate[$field]);
+            }
+        }
+
+        if ($dataToTranslate !== []) {
+            $json = json_encode($dataToTranslate, JSON_THROW_ON_ERROR);
             $translatedDataOrig = $translator->translate(
                 $json,
                 Locale::getDefault()->Locale,
@@ -393,11 +453,25 @@ class AutoTranslate extends Extension
                 return $status;
             }
 
+            $missingFields = array_diff(array_keys($dataToTranslate), array_keys($translatedData));
+            if ($missingFields !== []) {
+                $status->addLocale($locale->Locale, AITranslationStatus::STATUS_ERROR_DIDNOTTRANSLATE);
+                $status->setSource($json);
+                $status->setAiResponse($translatedDataOrig);
+                $status->setData($translatedData);
+                return $status;
+            }
+
             $translatedObject->update($translatedData);
+        }
+
+        foreach ($fieldsToClear as $field) {
+            $translatedObject->$field = null;
         }
 
         $translatedObject->IsAutoTranslated = true;
         $translatedObject->LastTranslation = DBDatetime::now()->getValue();
+        $translatedObject->AutotranslatedSourceVersion = $sourceVersion;
 
         try {
             $translatedObject->write(false, false, false, false, true);
@@ -418,6 +492,126 @@ class AutoTranslate extends Extension
         }
 
         return $status;
+    }
+
+    /**
+     * Compare the current source fields with the source version used for this locale's last translation.
+     *
+     * @param array<string, mixed> $data
+     * @return array<string, mixed>
+     */
+    private function getChangedTranslatableFields(array $data, DataObject $translatedObject, bool $existsInLocale): array
+    {
+        $owner = $this->getOwner();
+        if (!$existsInLocale || !$owner->hasExtension(Versioned::class)) {
+            return $data;
+        }
+
+        $sourceVersion = $this->getBaselineSourceVersion($translatedObject);
+        if ($sourceVersion === null) {
+            return $data;
+        }
+
+        $previousData = $this->getTranslatableDataAtSourceVersion($sourceVersion);
+        if ($previousData === null) {
+            return $data;
+        }
+
+        $changedFields = [];
+        foreach ($data as $field => $value) {
+            if (!array_key_exists($field, $previousData) || !$this->fieldValuesAreEqual($previousData[$field], $value)) {
+                $changedFields[$field] = $value;
+            }
+        }
+
+        foreach ($previousData as $field => $value) {
+            if (!array_key_exists($field, $data)) {
+                $changedFields[$field] = null;
+            }
+        }
+
+        return $changedFields;
+    }
+
+    private function getCurrentSourceVersion(): ?int
+    {
+        $owner = $this->getOwner();
+        if (!$owner->hasExtension(Versioned::class)) {
+            return null;
+        }
+
+        return FluentState::singleton()->withState(function (FluentState $state) use ($owner): ?int {
+            $state->setLocale(Locale::getDefault()->Locale);
+
+            return Versioned::withVersionedMode(static fn(): ?int => Versioned::get_versionnumber_by_stage(
+                $owner->ClassName,
+                Versioned::DRAFT,
+                (int)$owner->ID,
+                false
+            ));
+        });
+    }
+
+    private function fieldValuesAreEqual(mixed $left, mixed $right): bool
+    {
+        if (is_scalar($left) && is_scalar($right)) {
+            return (string)$left === (string)$right;
+        }
+
+        return $left === $right;
+    }
+
+    private function getBaselineSourceVersion(DataObject $translatedObject): ?int
+    {
+        $version = (int)$translatedObject->AutotranslatedSourceVersion;
+        if ($version > 0) {
+            return $version;
+        }
+
+        $lastTranslation = strtotime((string)$translatedObject->LastTranslation);
+        if ($lastTranslation === false) {
+            return null;
+        }
+
+        $owner = $this->getOwner();
+        return FluentState::singleton()->withState(function (FluentState $state) use ($owner, $lastTranslation): ?int {
+            $state->setLocale(Locale::getDefault()->Locale);
+
+            return Versioned::withVersionedMode(function () use ($owner, $lastTranslation): ?int {
+                $baselineVersion = null;
+                $versions = Versioned::get_all_versions($owner->ClassName, (int)$owner->ID)
+                    ->sort('LastEdited', 'ASC');
+
+                foreach ($versions as $version) {
+                    $lastEdited = strtotime((string)$version->LastEdited);
+                    if ($lastEdited !== false && $lastEdited < $lastTranslation) {
+                        $baselineVersion = (int)$version->Version;
+                    }
+                }
+
+                return $baselineVersion;
+            });
+        });
+    }
+
+    /**
+     * @return array<string, mixed>|null
+     */
+    private function getTranslatableDataAtSourceVersion(int $version): ?array
+    {
+        $owner = $this->getOwner();
+        return FluentState::singleton()->withState(function (FluentState $state) use ($owner, $version): ?array {
+            $state->setLocale(Locale::getDefault()->Locale);
+
+            return Versioned::withVersionedMode(function () use ($owner, $version): ?array {
+                $sourceRecord = Versioned::get_version($owner->ClassName, (int)$owner->ID, $version);
+                if (!$sourceRecord instanceof DataObject) {
+                    return null;
+                }
+
+                return $this->getTranslatableFields(Locale::getDefault()->Locale, $sourceRecord);
+            });
+        });
     }
 
     /**

@@ -215,7 +215,8 @@ sake tasks:FluentAIAutoTranslate --do_publish=1
 | Parameter | Shortcut | Required | Description |
 |---|---|---|---|
 | `--do_publish` | `-p` | yes | Set to `1` to publish translated content. Requires `FluentVersionedExtension` on versioned objects. |
-| `--force_translation` | | no | Re-translate everything, including content already marked as manually edited (`IsAutoTranslated=false`). |
+| `--force_translation` | | no | Re-translate all fields for eligible records. Records marked as manually edited (`IsAutoTranslated=false`) remain skipped. |
+| `--only_changed_fields` | | no | Override configuration: use `1` for changed fields only or `0` for all fields, e.g. `--only_changed_fields=1`. |
 | `--locale_from` | `-l` | no | Source locale (defaults to the site's default locale). |
 | `--locales_to` | `-t` | no | Semicolon-separated list of target locales, e.g. `--locales_to="en_US;es_ES"`. Translates to all locales if omitted. |
 
@@ -235,7 +236,7 @@ Clicking the button opens a modal with four options:
 |---|---|---|
 | **Target languages** | all non-default locales selected | Select which locales to translate to. |
 | **Publish after translation** | on | Publish the translated content immediately. Requires `FluentVersionedExtension` and the source record must be published. |
-| **Only translate new content** | on | Skip records where `IsAutoTranslated = false` (manually edited) or whose `LastTranslation` is newer than the source. Uncheck to force re-translation of everything. |
+| **Only translate new content** | on | Skip records where `IsAutoTranslated = false` (manually edited) or whose `LastTranslation` is newer than the source. Uncheck to re-translate all fields for eligible records. |
 | **Recursive** | off | Also queue all child pages for translation (SiteTree only). |
 
 The modal processes items one by one and displays per-locale feedback (translated, published, skipped, error) for each item as it completes.
@@ -247,13 +248,24 @@ The modal processes items one by one and displays per-locale feedback (translate
 ## Translation behaviour
 
 - Translation always reads from the **default locale**.
-- A record is skipped if `IsAutoTranslated = false` (manual edit detected), unless `force_translation` is set.
+- A record is skipped if `IsAutoTranslated = false` (manually translated or corrected), including when `force_translation` is set.
 - A localisation with `IsAutoTranslated = false` whose translatable fields still hold exactly the values of the default locale is translated anyway. Fluent creates such untranslated copies when a record is written or published in a locale it does not exist in yet (e.g. userforms publishes its fields whenever the form is published). A manual translation that is identical to the source text is therefore translated again and marked as auto translated.
 - A locale is skipped if its `LastTranslation` timestamp is newer than the source record's, meaning it was manually edited after the last auto-translation, unless `force_translation` is set.
 - `IsAutoTranslated` is set to `true` and `LastTranslation` is updated after each successful translation.
+- The source version used for each target locale is stored in the localised `AutotranslatedSourceVersion` field. This internal field is not sent to the translator.
+- By default, every configured field is sent to the translator. Enable changed-field translation in config or pass `--only_changed_fields=1`; existing target locales then translate only source fields that differ from their stored source version. New locales still translate all configured fields. Legacy translations use `LastTranslation` to find their source baseline; if no baseline can be resolved, the next run translates all fields once. Non-versioned objects fall back to full-object translation because they have no version history. `--force_translation` always sends all configured fields for eligible records.
 - A record without a localisation in the default locale (e.g. because it existed before Fluent was added to its class) is localised in the default locale first, in draft and, if published, in live. Otherwise Fluent would overwrite the source texts in the base table with the first translation, and the translations would never be published. If the record already has localisations in other locales, the draft base table has been overwritten by them, so the draft is restored from the live version.
 - Publishing only works if the object uses `FluentVersionedExtension` instead of `FluentExtension`.
-- Page URL segments are translated as well, so pages get localised URLs. The homepage keeps its URL segment (`home`), because Silverstripe identifies the homepage by it. Changing the URL segment of an already translated page does not create a redirect from the old URL.
+- Page URL segments are translated when creating a locale translation or when the source URL segment has changed since that locale's last translation. A forced translation also retranslates the URL segment. The homepage keeps its URL segment (`home`), because Silverstripe identifies it by that value. Changing a URL segment does not create a redirect from the old URL.
+
+Changed-field translation is disabled by default. To enable it globally:
+
+```yaml
+S2Hub\AutoTranslate\Extension\AutoTranslate:
+  only_changed_fields: true
+```
+
+The CLI option overrides this setting per run with `--only_changed_fields=1` or `--only_changed_fields=0`.
 
 To keep URL segments untranslated, exclude them in your project config:
 
@@ -278,6 +290,7 @@ SilverStripe\CMS\Model\SiteTree:
   translate:
     - IsAutoTranslated
     - LastTranslation
+    - AutotranslatedSourceVersion
 ```
 
 ### LLM API configuration error

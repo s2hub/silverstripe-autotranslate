@@ -21,7 +21,7 @@ class FluentHelper
     }
 
     /**
-     * Inject IsAutoTranslated and LastTranslation to translate config, if translate config is used.
+     * Inject AutoTranslate's internal localisation fields into translate config.
      * Quite a hack, as translate overrules all other settings in fluent
      * @param string $className
      * @return void
@@ -40,8 +40,11 @@ class FluentHelper
         if (!$hasTranslateSet) {
             return;
         }
-        $translatedValues[] = 'IsAutoTranslated';
-        $translatedValues[] = 'LastTranslation';
+        foreach (['IsAutoTranslated', 'LastTranslation', 'AutotranslatedSourceVersion'] as $field) {
+            if (!in_array($field, $translatedValues, true)) {
+                $translatedValues[] = $field;
+            }
+        }
         $classConfig->set('translate', $translatedValues);
     }
 
@@ -68,7 +71,11 @@ class FluentHelper
         return $fieldsToTranslate;
     }
 
-    public static function getLocalisedDataFromDataObject(DataObject $dataObject, string|null $locale = null):array
+    public static function getLocalisedDataFromDataObject(
+        DataObject $dataObject,
+        string|null $locale = null,
+        bool $reload = true
+    ): array
     {
         if ($locale === null) {
             $locale = Locale::getDefault()->Locale;
@@ -79,9 +86,11 @@ class FluentHelper
 
         FluentState::singleton()
             ->setLocale($locale)
-            ->withState(static function (FluentState $state) use ($fields, $dataObject, &$localisedData) {
+            ->withState(static function (FluentState $state) use ($fields, $dataObject, $reload, &$localisedData) {
                 //reload Dataobject to get the correct values
-                $dataObject = DataObject::get($dataObject->ClassName)->byID($dataObject->ID);
+                if ($reload) {
+                    $dataObject = DataObject::get($dataObject->ClassName)->byID($dataObject->ID);
+                }
                 foreach ($fields as $key => $field) {
                     $value = $dataObject->$field;
                     if ($value !== null) {
