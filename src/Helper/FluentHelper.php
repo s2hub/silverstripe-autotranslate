@@ -75,8 +75,7 @@ class FluentHelper
         DataObject $dataObject,
         string|null $locale = null,
         bool $reload = true
-    ): array
-    {
+    ): array {
         if ($locale === null) {
             $locale = Locale::getDefault()->Locale;
         }
