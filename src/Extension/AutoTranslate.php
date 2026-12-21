@@ -407,15 +407,15 @@ class AutoTranslate extends Extension
         $needsFieldDiff = !$forceTranslation && (
             $onlyChangedFields || array_key_exists('URLSegment', $data)
         );
-        $changedFields = $needsFieldDiff
+        $changedFields = $needsFieldDiff && !$isUntranslatedCopy
             ? $this->getChangedTranslatableFields($data, $translatedObject, $existsInLocale)
             : $data;
-        $dataToTranslate = $onlyChangedFields && !$forceTranslation && $existsInLocale
+        $dataToTranslate = $onlyChangedFields && !$forceTranslation && $existsInLocale && !$isUntranslatedCopy
             ? $changedFields
             : $data;
 
         // URL segments are refreshed only when the source segment changed since this locale's last translation.
-        if ($existsInLocale && !$forceTranslation && array_key_exists('URLSegment', $dataToTranslate)
+        if ($existsInLocale && !$isUntranslatedCopy && !$forceTranslation && array_key_exists('URLSegment', $dataToTranslate)
             && !array_key_exists('URLSegment', $changedFields)
         ) {
             unset($dataToTranslate['URLSegment']);

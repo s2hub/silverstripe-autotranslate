@@ -428,12 +428,14 @@ class AutoTranslateTest extends SapphireTest
                     ->byID((int)$source->ID);
             });
             $originalTranslatedSegment = $translated->URLSegment;
+            $this->assertSame('original-segment (translated to de_DE)', $originalTranslatedSegment);
 
             DBDatetime::set_mock_now('2024-10-02 10:00:00');
             $source = Versioned::get_by_stage(LocalisedVersionedDataObject::class, Versioned::DRAFT)
                 ->byID((int)$source->ID);
             $source->Title = 'Updated title';
             $source->write();
+            $this->assertSame('original-segment', $source->URLSegment);
             $source->autoTranslate(false, false, ['de_DE']);
 
             $translated = FluentState::singleton()->withState(function (FluentState $state) use ($source) {
