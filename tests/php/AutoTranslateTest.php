@@ -420,13 +420,22 @@ class AutoTranslateTest extends SapphireTest
                 'URLSegment' => 'original-segment',
             ]);
             $source->write();
-            $source->autoTranslate(false, false, ['de_DE']);
+            $source = Versioned::get_by_stage(LocalisedVersionedDataObject::class, Versioned::DRAFT)
+                ->byID((int)$source->ID);
+            $this->assertSame('en_US', $source->Locale);
+            $this->assertSame('original-segment', $source->getTranslatableFields()['URLSegment'] ?? null);
+            $status = $source->autoTranslate(false, false, ['de_DE']);
+            $this->assertSame(
+                AITranslationStatus::STATUS_TRANSLATED,
+                $status->getLocalesTranslatedTo()['de_DE'] ?? null
+            );
 
             $translated = FluentState::singleton()->withState(function (FluentState $state) use ($source) {
                 $state->setLocale('de_DE');
                 return Versioned::get_by_stage(LocalisedVersionedDataObject::class, Versioned::DRAFT)
                     ->byID((int)$source->ID);
             });
+            $this->assertSame('Original title (translated to de_DE)', $translated->Title);
             $originalTranslatedSegment = $translated->URLSegment;
             $this->assertSame('original-segment (translated to de_DE)', $originalTranslatedSegment);
 
