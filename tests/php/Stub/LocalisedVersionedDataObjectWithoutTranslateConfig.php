@@ -7,14 +7,16 @@ namespace S2Hub\AutoTranslate\Tests\Stub;
 use S2Hub\AutoTranslate\Extension\AutoTranslate;
 use SilverStripe\Dev\TestOnly;
 use SilverStripe\ORM\DataObject;
+use SilverStripe\Versioned\Versioned;
 use TractorCow\Fluent\Extension\FluentExtension;
+use TractorCow\Fluent\Extension\FluentVersionedExtension;
 
-class LocalisedDataObjectWithoutTranslateConfig extends DataObject implements TestOnly
+class LocalisedVersionedDataObjectWithoutTranslateConfig extends DataObject implements TestOnly
 {
     /**
      * @config
      */
-    private static $table_name = 'AutoTranslateTest_NoTranslateConfig';
+    private static $table_name = 'AutoTranslateTest_VersionedNoTranslateConfig';
 
     /**
      * @config
@@ -27,7 +29,9 @@ class LocalisedDataObjectWithoutTranslateConfig extends DataObject implements Te
      * @config
      */
     private static $extensions = [
+        Versioned::class,
         FluentExtension::class,
+        FluentVersionedExtension::class,
         AutoTranslate::class,
     ];
 }

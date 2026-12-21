@@ -4,7 +4,7 @@ namespace S2Hub\AutoTranslate\Tests;
 
 use S2Hub\AutoTranslate\Extension\AutoTranslate;
 use S2Hub\AutoTranslate\Tests\Stub\LocalisedDataObject;
-use S2Hub\AutoTranslate\Tests\Stub\LocalisedDataObjectWithoutTranslateConfig;
+use S2Hub\AutoTranslate\Tests\Stub\LocalisedVersionedDataObjectWithoutTranslateConfig;
 use S2Hub\AutoTranslate\Tests\Stub\LocalisedVersionedDataObject;
 use S2Hub\AutoTranslate\Tests\Translator\MockTranslator;
 use S2Hub\AutoTranslate\Translator\AITranslationStatus;
@@ -21,7 +21,7 @@ class AutoTranslateTest extends SapphireTest
 
     protected static $extra_dataobjects = [
         LocalisedDataObject::class,
-        LocalisedDataObjectWithoutTranslateConfig::class,
+        LocalisedVersionedDataObjectWithoutTranslateConfig::class,
         LocalisedVersionedDataObject::class,
     ];
 
@@ -74,9 +74,9 @@ class AutoTranslateTest extends SapphireTest
         parent::tearDown();
     }
 
-    public function testAutoTranslateFieldsAreLocalisedWithoutTranslateConfig(): void
+    public function testAutoTranslateFieldsAreLocalisedForVersionedObjectWithoutTranslateConfig(): void
     {
-        $dataObject = new LocalisedDataObjectWithoutTranslateConfig();
+        $dataObject = new LocalisedVersionedDataObjectWithoutTranslateConfig();
         $localisedFields = [];
 
         foreach ($dataObject->getLocalisedTables() as $fields) {
